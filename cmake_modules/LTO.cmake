@@ -1,0 +1,8 @@
+include(CheckIPOSupported)
+check_ipo_supported(RESULT supported)
+if (supported)
+    option(WITH_LTO "Build project with LTO" ON)
+    if (WITH_LTO)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+    endif (WITH_LTO)
+endif (supported)

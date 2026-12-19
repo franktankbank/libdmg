@@ -1,89 +1,170 @@
-cmake_minimum_required(VERSION 3.13)
+cmake_minimum_required(VERSION 3.23)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-project(darling-dmg CXX)
+project(libdmg CXX)
+
+option(BUILD_SHARED_LIBS "Build libdmg as a shared library" ON)
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH}
 	"${CMAKE_CURRENT_SOURCE_DIR}/cmake_modules/")
 
+include(ClangFormat)
+include(ClangTidy)
 include(FindLibXml2)
+include(LTO)
+include(FetchContent)
 
 find_package(LibXml2 REQUIRED)
-include_directories(${LIBXML2_INCLUDE_DIR})
 
-if (WITH_TESTS)
-	enable_testing()
-	find_package(Boost COMPONENTS unit_test_framework REQUIRED)
+set(BUILD_GMOCK OFF CACHE INTERNAL "")
+set(BUILD_TESTING OFF CACHE INTERNAL "")
+set(INSTALL_GTEST OFF CACHE INTERNAL "")
+set(INSTALL_UTILS OFF CACHE INTERNAL "")
+set(WITH_ALL_FALLBACKS OFF CACHE INTERNAL "")
+set(WITH_CODE_COVERAGE OFF CACHE INTERNAL "")
+set(WITH_NATIVE_INSTRUCTIONS ON CACHE INTERNAL "")
+set(WITH_OPTIM ON CACHE INTERNAL "")
+set(ZLIB_COMPAT OFF CACHE INTERNAL "")
+set(WITH_SANITIZER "None" CACHE INTERNAL "")
+set(ZLIB_ALIASES ON CACHE INTERNAL "")
+set(WITH_RUNTIME_CPU_DETECTION ON CACHE INTERNAL "")
+set(WITH_REDUCED_MEM OFF CACHE INTERNAL "")
+set(WITH_NEW_STRATEGIES ON CACHE INTERNAL "")
+set(WITH_MAINTAINER_WARNINGS OFF CACHE INTERNAL "")
+set(WITH_GZFILEOP OFF CACHE INTERNAL "")
 
-	add_definitions(-DBOOST_TEST_DYN_LINK ) # -DDEBUG
-
-	set(CacheTest_SRC
-		test/CacheTest.cpp
-		src/CacheZone.cpp
-		src/CachedReader.cpp
-		src/Reader.cpp
-		src/MemoryReader.cpp
-	)
-
-	add_executable(CacheTest ${CacheTest_SRC})
-	target_link_libraries(CacheTest ${Boost_UNIT_TEST_FRAMEWORK_LIBRARY})
-	add_test(NAME CacheTest COMMAND CacheTest)
-endif (WITH_TESTS)
-
-# Tests that need no Boost: cmake -DWITH_DMG_TESTS=ON, then ctest
-if (WITH_DMG_TESTS)
-	enable_testing()
-	add_executable(DMGPartitionNamesTest test/test-dmg-partition-names.cpp)
-	target_include_directories(DMGPartitionNamesTest PRIVATE src)
-	target_link_libraries(DMGPartitionNamesTest dmg)
-	add_test(NAME DMGPartitionNamesTest COMMAND DMGPartitionNamesTest)
-
-	add_executable(ReadPathTest test/test-read-path.cpp)
-	target_include_directories(ReadPathTest PRIVATE src)
-	target_link_libraries(ReadPathTest dmg)
-	add_test(NAME ReadPathTest COMMAND ReadPathTest)
-endif (WITH_DMG_TESTS)
-
-add_library(dmg SHARED
-	src/unichar.cpp
-	src/Reader.cpp
-	src/FileReader.cpp
-	src/HFSVolume.cpp
-	src/AppleDisk.cpp
-	src/SubReader.cpp
-	src/HFSBTree.cpp
-	src/HFSFork.cpp
-	src/HFSCatalogBTree.cpp
-	src/HFSExtentsOverflowBTree.cpp
-	src/HFSAttributeBTree.cpp
-
-	src/DMGExtractor.cpp
-	src/DMGDisk.cpp
-	src/DMGPartition.cpp
-	src/DMGDecompressor.cpp
-	src/adc.cpp
-	src/HFSZlibReader.cpp
-	src/MemoryReader.cpp
-
-	src/GPTDisk.cpp
-
-	src/MacBinary.cpp
-	src/ResourceFork.cpp
-	src/CacheZone.cpp
-	src/CachedReader.cpp
-
-	src/HFSHighLevelVolume.cpp
-	src/DiskImage.cpp
-	src/LicenseAgreement.cpp
-	src/MountPointName.cpp
+FetchContent_Declare(
+	zlib-ng
+	GIT_REPOSITORY https://github.com/zlib-ng/zlib-ng.git
+	GIT_TAG 2.3.3
+	EXCLUDE_FROM_ALL
 )
-target_compile_features(dmg PRIVATE cxx_std_17)
-target_link_libraries(dmg -licuuc -lz -lbz2 ${LIBXML2_LIBRARY})
-install(TARGETS dmg DESTINATION lib)
+FetchContent_MakeAvailable(zlib-ng)
 
-SET(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
-SET(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
-SET(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+if(NOT TARGET ZLIB::ZLIB AND TARGET zlib-ng)
+	add_library(ZLIB::ZLIB ALIAS zlib-ng)
+endif()
+
+find_package(BZip2 REQUIRED)
+
+find_package(Iconv REQUIRED)
+
+set(
+	SOURCES
+	"unichar.cpp"
+	"Reader.cpp"
+	"FileReader.cpp"
+	"HFSVolume.cpp"
+	"AppleDisk.cpp"
+	"SubReader.cpp"
+	"HFSBTree.cpp"
+	"HFSFork.cpp"
+	"HFSCatalogBTree.cpp"
+	"HFSExtentsOverflowBTree.cpp"
+	"HFSAttributeBTree.cpp"
+
+	"DMGExtractor.cpp"
+	"DMGDisk.cpp"
+	"DMGPartition.cpp"
+	"DMGDecompressor.cpp"
+	"adc.cpp"
+	"HFSZlibReader.cpp"
+	"MemoryReader.cpp"
+
+	"GPTDisk.cpp"
+
+	"MacBinary.cpp"
+	"ResourceFork.cpp"
+	"CacheZone.cpp"
+	"CachedReader.cpp"
+
+	"HFSHighLevelVolume.cpp"
+	"DiskImage.cpp"
+	"LicenseAgreement.cpp"
+	"MountPointName.cpp"
+
+	"fastunicodecompare.cpp"
+	"unicode_helpers.cpp"
+)
+
+list(TRANSFORM SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/src/")
+
+set(
+	PRIVATE_HEADER_FILES
+	"fastunicodecompare.hpp"
+	"rsrc.hpp"
+	"unicode_helpers.hpp"
+	"utf8.hpp"
+)
+
+list(TRANSFORM PRIVATE_HEADER_FILES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/src/")
+
+set(
+	PUBLIC_HEADER_FILES
+	"adc.hpp"
+	"apm.hpp"
+	"AppleDisk.hpp"
+	"be.hpp"
+	"CachedReader.hpp"
+	"CacheZone.hpp"
+	"decmpfs.hpp"
+	"DiskImage.hpp"
+	"dmg.hpp"
+	"DMGDecompressor.hpp"
+	"DMGDisk.hpp"
+	"DMGExtractor.hpp"
+	"DMGPartition.hpp"
+	"exceptions.hpp"
+	"FileReader.hpp"
+	"gpt.hpp"
+	"GPTDisk.hpp"
+	"hfs.hpp"
+	"HFSAttributeBTree.hpp"
+	"HFSBTree.hpp"
+	"HFSBTreeNode.hpp"
+	"HFSCatalogBTree.hpp"
+	"HFSExtentsOverflowBTree.hpp"
+	"HFSFork.hpp"
+	"HFSHighLevelVolume.hpp"
+	"hfsplus.hpp"
+	"HFSVolume.hpp"
+	"HFSZlibReader.hpp"
+	"LicenseAgreement.hpp"
+	"MacBinary.hpp"
+	"MemoryReader.hpp"
+	"MountPointName.hpp"
+	"PartitionedDisk.hpp"
+	"Reader.hpp"
+	"ResourceFork.hpp"
+	"SubReader.hpp"
+	"unichar.hpp"
+)
+
+list(TRANSFORM PUBLIC_HEADER_FILES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/include/")
+
+add_library(dmg)
+
+target_sources(dmg
+	PRIVATE ${SOURCES}
+
+	PRIVATE FILE_SET private_headers TYPE HEADERS
+		BASE_DIRS src
+		FILES ${PRIVATE_HEADER_FILES}
+
+	PUBLIC FILE_SET public_headers TYPE HEADERS
+		BASE_DIRS ${CMAKE_INSTALL_INCLUDEDIR}
+		FILES ${PUBLIC_HEADER_FILES}
+)
+target_compile_features(dmg PRIVATE cxx_std_20)
+target_include_directories(dmg SYSTEM INTERFACE ${LIBXML2_INCLUDE_DIR})
+target_link_libraries(dmg PRIVATE ZLIB::ZLIB BZip2::BZip2 Iconv::Iconv ${LIBXML2_LIBRARY})
+
+include(GNUInstallDirs)
+install(TARGETS dmg
+	LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+	ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+	FILE_SET public_headers
+)

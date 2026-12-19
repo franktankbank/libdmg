@@ -1,0 +1,6 @@
+Checks: "-*,bugprone-*,modernize-*,readability-*,clang-analyzer-*,cppcoreguidelines-*,misc-*,performance-*,-readability-magic-numbers,-readability-identifier-length,-readability-trailing-comma,-bugprone-unhandled-self-assignment,-readability-function-cognitive-complexity,-bugprone-easily-swappable-parameters,-readability-suspicious-call-argument,-bugprone-reserved-identifier,-bugprone-inc-dec-in-conditions,-bugprone-random-generator-seed,-bugprone-signed-bitwise,-cppcoreguidelines-avoid-magic-numbers,-cppcoreguidelines-pro-bounds-pointer-arithmetic,-misc-non-private-member-variables-in-classes,-cppcoreguidelines-non-private-member-variables-in-classes,-cppcoreguidelines-pro-type-reinterpret-cast,-misc-use-internal-linkage,-bugprone-unhandled-code-paths,-cppcoreguidelines-pro-type-const-cast,-cppcoreguidelines-pro-type-union-access,-cppcoreguidelines-pro-type-vararg,-misc-no-recursion"
+ExtraArgs:
+    - -std=c++20
+HeaderFilterRegex: ".*"
+ExcludeHeaderFilterRegex: ".*build/_deps/.*"
+UseColor: true

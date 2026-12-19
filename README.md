@@ -1,8 +1,6 @@
-# darling-dmg
+# libdmg
 
-This project allows ordinary users to directly mount OS X disk images under Linux via FUSE. darling-dmg is part of Darling - http://www.darlinghq.org
-
-Without darling-dmg, the only way to do this would be to manually extract the DMG file, become root and mount the HFS+ filesystem as root. This is slow, wasteful and may even crash your system. The project's author has seen the Linux HFS+ implementation cause kernel crashes.
+This library allows ordinary users to extract OS X disk images.
 
 ## Supported file types
 
@@ -10,46 +8,40 @@ Without darling-dmg, the only way to do this would be to manually extract the DM
 * Apple Disk Images containing an HFS+/HFSX file system.
 * HFS+/HFSX file systems (incl. file systems embedded within HFS).
 
-This means, darling-dmg can mount DMG files or unpacked DMG files or a single partition carved out of the latter.
+This means, libdmg can extract DMG files or unpacked DMG files or a single partition carved out of the latter.
 
 Read only access only.
 
 ## Build Requirements
 
-| Dependency | Required version     | Notes                              |
-|------------|----------------------|------------------------------------|
-| GCC/Clang  | >5 (GCC), >3 (Clang) | Compiler with C++11 support        |
-| CMake      | 3.10                 | Build system                       |
-| pkg-config |                      | Library-agnostic package detection |
-| Bzip2      |                      | Decompression                      |
-| Zlib       |                      | Decompression                      |
-| libicu     |                      | Unicode support                    |
-| libxml2    |                      | XML (property list) parsing        |
+| Dependency | Required version       | Notes                              |
+|------------|------------------------|------------------------------------|
+| GCC/Clang  | >10 (GCC), >17 (Clang) | Compiler with C++20 support        |
+| CMake      | 3.23                   | Build system                       |
+| pkg-config |                        | Library-agnostic package detection |
+| Bzip2      |                        | Decompression                      |
+| libxml2    |                        | XML (property list) parsing        |
 
-`darling-dmg` requires a C++11-capable compiler, CMake >3.10 and `make` alongside the remaining dependencies mentioned above. Below are common ways to install library dependencies.
+`libdmg` requires a C++20-capable compiler, CMake >3.23 and `make` alongside the remaining dependencies mentioned above. Below are common ways to install library dependencies.
 
 On Fedora (and derivatives):
 
 ```bash
-sudo dnf install bzip2-devel libicu-devel libxml2-devel zlib-devel pkgconf
+sudo dnf install bzip2-devel libxml2-devel pkgconf
 ```
 
 On Debian (and derivatives):
 
 ```bash
-sudo apt-get install libbz2-dev libicu-dev libxml2-dev libz-dev pkg-config
+sudo apt-get install libbz2-dev libxml2-dev pkg-config
 ```
 
 On Alpine Linux:
 
 ```bash
-sudo apk add bzip2-dev icu-dev libxml2-dev zlib-dev pkgconf
+sudo apk add bzip2-dev libxml2-dev pkgconf
 ```
 
 ### Accessing resource forks
 
 Resource forks are available via xattrs (extended attributes) or preferably under the name ````/original/filename#..namedfork#rsrc````.
-
-### Reusability
-
-Some people have had success with using darling-dmg as a library for their own use.

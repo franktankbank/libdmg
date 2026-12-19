@@ -1,347 +1,367 @@
-#include "DMGDecompressor.h"
-#include <zlib.h>
+#include <DMGDecompressor.hpp>
+#include <Reader.hpp>
+#include <array>
 #include <bzlib.h>
+#include <cstdint>
+#include <dmg.hpp>
+#include <new>
+#include <zlib-ng.h>
 #ifdef COMPILE_WITH_LZFSE
-	#include <lzfse.h>
+#include <lzfse.h>
 #endif
-#include "adc.h"
-#include <cstring>
-#include <memory>
+#include <adc.hpp>
 #include <algorithm>
-#include <stdexcept>
-#include <vector>
-#include <iostream>
-#include "exceptions.h"
 #include <cassert>
+#include <cstring>
+#include <exceptions.hpp>
 #include <limits>
+#include <memory>
+#include <vector>
 
-class DMGDecompressor_Zlib : public DMGDecompressor
-{
-public:
-	DMGDecompressor_Zlib(std::shared_ptr<Reader> reader);
-	~DMGDecompressor_Zlib();
-	virtual int32_t decompress(void* output, int32_t count, int64_t offset) override;
-private:
-	virtual int32_t decompress(void* output, int32_t count);
-	z_stream m_strm;
+class DMGDecompressor_Zlib : public DMGDecompressor {
+  public:
+    explicit DMGDecompressor_Zlib(const std::shared_ptr<Reader> &reader);
+    ~DMGDecompressor_Zlib() override;
+
+    DMGDecompressor_Zlib(const DMGDecompressor_Zlib &) = delete;
+    auto operator=(const DMGDecompressor_Zlib &)
+        -> DMGDecompressor_Zlib & = delete;
+    DMGDecompressor_Zlib(DMGDecompressor_Zlib &&) = delete;
+    auto operator=(DMGDecompressor_Zlib &&) -> DMGDecompressor_Zlib & = delete;
+
+    auto decompress(void *output, int32_t count, int64_t offset)
+        -> int32_t override;
+
+  private:
+    virtual auto decompress(void *output, int32_t count) -> int32_t;
+    zng_stream m_strm{};
 };
 
-class DMGDecompressor_Bzip2 : public DMGDecompressor
-{
-public:
-	DMGDecompressor_Bzip2(std::shared_ptr<Reader> reader);
-	~DMGDecompressor_Bzip2();
-	virtual int32_t decompress(void* output, int32_t count, int64_t offset) override;
-private:
-	virtual int32_t decompress(void* output, int32_t count);
-	bz_stream m_strm;
+class DMGDecompressor_Bzip2 : public DMGDecompressor {
+  public:
+    explicit DMGDecompressor_Bzip2(const std::shared_ptr<Reader> &reader);
+    ~DMGDecompressor_Bzip2() override;
+
+    DMGDecompressor_Bzip2(const DMGDecompressor_Bzip2 &) = delete;
+    auto operator=(const DMGDecompressor_Bzip2 &)
+        -> DMGDecompressor_Bzip2 & = delete;
+    DMGDecompressor_Bzip2(DMGDecompressor_Bzip2 &&) = delete;
+    auto operator=(DMGDecompressor_Bzip2 &&)
+        -> DMGDecompressor_Bzip2 & = delete;
+
+    auto decompress(void *output, int32_t count, int64_t offset)
+        -> int32_t override;
+
+  private:
+    virtual auto decompress(void *output, int32_t count) -> int32_t;
+    bz_stream m_strm{};
 };
 
-class DMGDecompressor_ADC : public DMGDecompressor
-{
-public:
-	// The ADC decoder is fed (and consumes) whatever it is given a piece at a time, so its input is kept at the former size
-	DMGDecompressor_ADC(std::shared_ptr<Reader> reader) : DMGDecompressor(reader, 8*1024) {}
-	virtual int32_t decompress(void* output, int32_t count, int64_t offset) override;
+class DMGDecompressor_ADC : public DMGDecompressor {
+  public:
+    // The ADC decoder is fed (and consumes) whatever it is given a piece at a
+    // time, so its input is kept at the former size
+    explicit DMGDecompressor_ADC(const std::shared_ptr<Reader> &reader)
+        : DMGDecompressor(reader, 8 * 1024) {}
+    auto decompress(void *output, int32_t count, int64_t offset)
+        -> int32_t override;
 };
 
-class DMGDecompressor_LZFSE : public DMGDecompressor
-{
-public:
-	DMGDecompressor_LZFSE(std::shared_ptr<Reader> reader) : DMGDecompressor(reader, 1) {} // reads its input itself
-	virtual int32_t decompress(void* output, int32_t count, int64_t offset) override;
-private:
-	virtual int32_t decompress(void* output, int32_t outputBytes);
+class DMGDecompressor_LZFSE : public DMGDecompressor {
+  public:
+    explicit DMGDecompressor_LZFSE(const std::shared_ptr<Reader> &reader)
+        : DMGDecompressor(reader, 1) {} // reads its input itself
+    auto decompress(void *output, int32_t count, int64_t offset)
+        -> int32_t override;
+
+  private:
+    virtual auto decompress(void *output, int32_t outputBytes) -> int32_t;
 };
 
-DMGDecompressor::DMGDecompressor(std::shared_ptr<Reader> reader, uint32_t inputBufferSize)
-	: m_reader(reader), m_pos(0)
-{
-	// There is no use for a buffer larger than the compressed data
-	m_bufSize = std::max<uint64_t>(1, std::min<uint64_t>(inputBufferSize, reader->length()));
-	m_buf.reset(new char[m_bufSize]);
+DMGDecompressor::DMGDecompressor(const std::shared_ptr<Reader> &reader,
+                                 uint32_t inputBufferSize)
+    : m_reader(reader) {
+    // There is no use for a buffer larger than the compressed data
+    m_bufSize = std::max<uint64_t>(
+        1, std::min<uint64_t>(inputBufferSize, reader->length()));
+    m_buf = std::make_unique<std::vector<char>>(m_bufSize);
 }
 
-DMGDecompressor* DMGDecompressor::create(RunType runType, std::shared_ptr<Reader> reader)
-{
-	switch (runType)
-	{
-		case RunType::Zlib:
-			return new DMGDecompressor_Zlib(reader);
-		case RunType::Bzip2:
-			return new DMGDecompressor_Bzip2(reader);
-		case RunType::ADC:
-			return new DMGDecompressor_ADC(reader);
+auto DMGDecompressor::create(RunType runType,
+                             const std::shared_ptr<Reader> &reader)
+    -> std::unique_ptr<DMGDecompressor> {
+    switch (runType) {
+    case RunType::Zlib:
+        return std::make_unique<DMGDecompressor_Zlib>(reader);
+    case RunType::Bzip2:
+        return std::make_unique<DMGDecompressor_Bzip2>(reader);
+    case RunType::ADC:
+        return std::make_unique<DMGDecompressor_ADC>(reader);
 #ifdef COMPILE_WITH_LZFSE
-		case RunType::LZFSE:
-			return new DMGDecompressor_LZFSE(reader);
+    case RunType::LZFSE:
+        return std::make_shared<DMGDecompressor_LZFSE>(reader);
 #endif
-		default:
-			return nullptr;
-	}
+    default:
+        return nullptr;
+    }
 }
 
-int DMGDecompressor::readSome(char** ptr)
-{
-	*ptr = m_buf.get();
-	int rd = m_reader->read(m_buf.get(), m_bufSize, m_pos);
-	
-	if (rd <= 0)
-		throw io_error("DMGDecompressor cannot read from stream");
-	
-	return rd;
+auto DMGDecompressor::readSome(char **ptr) -> int {
+    *ptr = m_buf->data();
+    int const rd =
+        m_reader->read(m_buf.get(), static_cast<int32_t>(m_bufSize), m_pos);
+
+    if (rd <= 0) {
+        throw io_error("DMGDecompressor cannot read from stream");
+    }
+
+    return rd;
 }
 
-void DMGDecompressor::readExactly(void* buf, uint64_t count)
-{
-	uint64_t done = 0;
+void DMGDecompressor::readExactly(void *buf, uint64_t count) {
+    uint64_t done = 0;
 
-	while (done < count)
-	{
-		const int32_t thistime = std::min<uint64_t>(count - done, std::numeric_limits<int32_t>::max());
-		const int32_t rd = m_reader->read(static_cast<char*>(buf) + done, thistime, m_pos + done);
+    while (done < count) {
+        const int32_t thistime = static_cast<int32_t>(std::min<uint64_t>(
+            count - done, std::numeric_limits<int32_t>::max()));
+        const int32_t rd = m_reader->read(static_cast<char *>(buf) + done,
+                                          thistime, m_pos + done);
 
-		if (rd <= 0)
-			throw io_error("DMGDecompressor cannot read from stream");
-		done += rd;
-	}
-	processed(count);
+        if (rd <= 0) {
+            throw io_error("DMGDecompressor cannot read from stream");
+        }
+        done += rd;
+    }
+    processed(static_cast<int>(count));
 }
 
-void DMGDecompressor::processed(int bytes)
-{
-	m_pos += bytes;
+void DMGDecompressor::processed(int bytes) { m_pos += bytes; }
 
-#ifdef DEBUG
-	//std::cout << "Processed: " << bytes << ", total: " << m_pos << std::endl;
-#endif
+DMGDecompressor_Zlib::DMGDecompressor_Zlib(
+    const std::shared_ptr<Reader> &reader)
+    : DMGDecompressor(reader) {
+    memset(&m_strm, 0, sizeof(m_strm));
+    if (zng_inflateInit(&m_strm) != Z_OK) {
+        throw std::bad_alloc();
+    }
 }
 
-DMGDecompressor_Zlib::DMGDecompressor_Zlib(std::shared_ptr<Reader> reader)
-	: DMGDecompressor(reader)
-{
-	memset(&m_strm, 0, sizeof(m_strm));
-	if (inflateInit(&m_strm) != Z_OK)
-		throw std::bad_alloc();
+DMGDecompressor_Zlib::~DMGDecompressor_Zlib() { zng_inflateEnd(&m_strm); }
+
+auto DMGDecompressor_Zlib::decompress(void *output, int32_t count) -> int32_t {
+    int status = 0;
+    char *input = nullptr;
+    int bytesRead = 0;
+
+    m_strm.next_out = static_cast<uint8_t *>(output);
+    m_strm.avail_out = count;
+    if (count == 0) {
+        return 0;
+    }
+    while (m_strm.avail_out > 0) {
+        if (m_strm.avail_in == 0) {
+            bytesRead = readSome(&input);
+            if (bytesRead <= 0) {
+                throw io_error("Error reading zlib stream");
+            }
+            processed(bytesRead);
+            m_strm.next_in = reinterpret_cast<uint8_t *>(input);
+            m_strm.avail_in = static_cast<uint32_t>(bytesRead);
+        }
+
+        status = zng_inflate(&m_strm, Z_SYNC_FLUSH);
+
+        if (status == Z_STREAM_END) {
+            return static_cast<int32_t>(count - m_strm.avail_out);
+        }
+        if (status < 0) {
+            return status;
+        }
+    }
+
+    return count;
 }
 
-DMGDecompressor_Zlib::~DMGDecompressor_Zlib()
-{
-	inflateEnd(&m_strm);
+auto DMGDecompressor_Zlib::decompress(void *output, int32_t count,
+                                      int64_t offset) -> int32_t {
+    int32_t const done = 0;
+
+    while (offset > 0) {
+        std::array<char, 4096> waste{};
+        int32_t const to_read = static_cast<int32_t>(
+            std::min(static_cast<int64_t>(waste.size()), offset));
+        int32_t const bytesDecompressed = decompress(waste.data(), to_read);
+        if (bytesDecompressed <= 0) {
+            return bytesDecompressed;
+        }
+        offset -= bytesDecompressed;
+    }
+    int32_t const bytesDecompressed =
+        decompress(static_cast<uint8_t *>(output) + done, count);
+    return bytesDecompressed;
 }
 
-int32_t DMGDecompressor_Zlib::decompress(void* output, int32_t count)
-{
-	int status;
-	char* input;
-	int bytesRead;
-	
-#ifdef DEBUG
-	//std::cout << "zlib: Asked to provide " << outputBytes << " bytes\n";
-#endif
-
-	m_strm.next_out = (uint8_t*) output;
-	m_strm.avail_out = count;
-	do
-	{
-		if (m_strm.avail_in == 0)
-		{
-			bytesRead = readSome(&input);
-			if (bytesRead <= 0)
-				throw io_error("Error reading zlib stream");
-			processed(bytesRead);
-			m_strm.next_in = (uint8_t*)input;
-			m_strm.avail_in = (uint32_t)bytesRead;
-		}
-	
-		status = inflate(&m_strm, Z_SYNC_FLUSH);
-		
-		if (status == Z_STREAM_END)
-			return count - m_strm.avail_out;
-		else if (status < 0)
-			return status;
-	}
-	while (m_strm.avail_out > 0);
-
-	return count;
+DMGDecompressor_Bzip2::DMGDecompressor_Bzip2(
+    const std::shared_ptr<Reader> &reader)
+    : DMGDecompressor(reader) {
+    memset(&m_strm, 0, sizeof(m_strm));
+    if (BZ2_bzDecompressInit(&m_strm, 0, 0) != Z_OK) {
+        throw std::bad_alloc();
+    }
 }
 
-int32_t DMGDecompressor_Zlib::decompress(void* output, int32_t count, int64_t offset)
-{
-	int32_t done = 0;
-	
-#ifdef DEBUG
-	std::cout << "zlib: Asked to provide " << count << " bytes\n";
-#endif
-
-	while (offset > 0)
-	{
-		char waste[4096];
-		int32_t to_read = std::min(int64_t(sizeof(waste)), offset);
-		int32_t bytesDecompressed = decompress(waste, to_read);
-		if (bytesDecompressed <= 0)
-			return bytesDecompressed;
-		offset -= bytesDecompressed;
-	}
-	int32_t bytesDecompressed = decompress((uint8_t*)output+done, count);
-	return bytesDecompressed;
+DMGDecompressor_Bzip2::~DMGDecompressor_Bzip2() {
+    BZ2_bzDecompressEnd(&m_strm);
 }
 
-DMGDecompressor_Bzip2::DMGDecompressor_Bzip2(std::shared_ptr<Reader> reader)
-	: DMGDecompressor(reader)
-{
-	memset(&m_strm, 0, sizeof(m_strm));
-	if (BZ2_bzDecompressInit(&m_strm, 0, false) != Z_OK)
-		throw std::bad_alloc();
+auto DMGDecompressor_Bzip2::decompress(void *output, int32_t count) -> int32_t {
+    int status = 0;
+    char *input = nullptr;
+    int bytesRead = 0;
+
+    m_strm.next_out = static_cast<char *>(output);
+    m_strm.avail_out = count;
+    if (count == 0) {
+        return 0;
+    }
+    while (m_strm.avail_out > 0) {
+        if (m_strm.avail_in == 0) {
+            bytesRead = readSome(&input);
+            if (bytesRead <= 0) {
+                throw io_error("Error reading bz2 stream");
+            }
+            processed(bytesRead);
+            m_strm.next_in = input;
+            m_strm.avail_in = static_cast<uint32_t>(bytesRead);
+        }
+
+        status = BZ2_bzDecompress(&m_strm);
+
+        if (status == BZ_STREAM_END) {
+            break;
+        }
+        if (status < 0) {
+            return status;
+        }
+    }
+
+    return count;
 }
 
-DMGDecompressor_Bzip2::~DMGDecompressor_Bzip2()
-{
-	BZ2_bzDecompressEnd(&m_strm);
+auto DMGDecompressor_Bzip2::decompress(void *output, int32_t count,
+                                       int64_t offset) -> int32_t {
+    int32_t const done = 0;
+
+    while (offset > 0) {
+        std::array<char, 4096> waste{};
+        int32_t const to_read = static_cast<int32_t>(
+            std::min(static_cast<int64_t>(waste.size()), offset));
+        int32_t const bytesDecompressed = decompress(waste.data(), to_read);
+        if (bytesDecompressed <= 0) {
+            return bytesDecompressed;
+        }
+        offset -= bytesDecompressed;
+    }
+    int32_t const bytesDecompressed =
+        decompress(static_cast<uint8_t *>(output), count);
+    return bytesDecompressed;
 }
 
-int32_t DMGDecompressor_Bzip2::decompress(void* output, int32_t count)
-{
-	int status;
-	char* input;
-	int bytesRead;
-	
-#ifdef DEBUG
-	//std::cout << "bz2: Asked to provide " << outputBytes << " bytes\n";
-#endif
+auto DMGDecompressor_ADC::decompress(void *output, int32_t count,
+                                     int64_t offset) -> int32_t {
+    if (offset < 0) {
+        throw io_error("offset < 0");
+    }
 
-	m_strm.next_out = (char*) output;
-	m_strm.avail_out = count;
-	do
-	{
-		if (m_strm.avail_in == 0)
-		{
-			bytesRead = readSome(&input);
-			if (bytesRead <= 0)
-				throw io_error("Error reading bz2 stream");
-			processed(bytesRead);
-			m_strm.next_in = input;
-			m_strm.avail_in = (uint32_t)bytesRead;
-		}
-	
-		status = BZ2_bzDecompress(&m_strm);
+    int32_t countLeft = count;
+    int nb_read = 0;
+    int32_t nb_input_char_used = 0;
+    char *inputBuffer = nullptr;
+    int restartIndex = 0;
+    int bytes_written = 0;
 
-		if (status == BZ_STREAM_END)
-			break;
-		else if (status < 0)
-			return status;
-	}
-	while (m_strm.avail_out > 0);
+    std::array<uint8_t, 0x20000 + 0x80>
+        decrompressBuffer{}; // 2x maximum lookback + maximum
+                             // size of a decompressed chunk
 
-	return count;
-}
+    while (countLeft > 0) {
+        nb_read = readSome(&inputBuffer);
 
-int32_t DMGDecompressor_Bzip2::decompress(void* output, int32_t count, int64_t offset)
-{
-	int32_t done = 0;
-	
-#ifdef DEBUG
-	//std::cout << "bz2: Asked to provide " << outputBytes << " bytes\n";
-#endif
+        nb_input_char_used =
+            adc_decompress(nb_read, reinterpret_cast<uint8_t *>(inputBuffer),
+                           decrompressBuffer.size(), decrompressBuffer.data(),
+                           restartIndex, &bytes_written);
 
-	while (offset > 0)
-	{
-		char waste[4096];
-		int32_t to_read = std::min(int64_t(sizeof(waste)), offset);
-		int32_t bytesDecompressed = decompress(waste, to_read);
-		if (bytesDecompressed <= 0)
-			return bytesDecompressed;
-		offset -= bytesDecompressed;
-	}
-	int32_t bytesDecompressed = decompress((uint8_t*)output, count);
-	return bytesDecompressed;
-}
+        if (nb_input_char_used == 0) {
+            throw io_error("nb_input_char_used == 0");
+        }
 
-int32_t DMGDecompressor_ADC::decompress(void* output, int32_t count, int64_t offset)
-{
-	if (offset < 0)
-		throw io_error("offset < 0");
+        if (bytes_written >= offset + countLeft) {
+            memcpy(output, decrompressBuffer.data() + offset, countLeft);
+            countLeft = 0;
+        } else if (bytes_written >= 0x20000) {
+            if (offset < 0x10000) {
+                memcpy(output, decrompressBuffer.data() + offset,
+                       0x10000 - offset);
+                output = (static_cast<uint8_t *>(output)) + 0x10000 - offset;
+                offset = 0;
+                countLeft -= static_cast<int32_t>(0x10000 - offset);
+            } else {
+                // to copy = 0
+                offset -= 0x10000;
+            }
+            memmove(decrompressBuffer.data(),
+                    decrompressBuffer.data() + 0x10000,
+                    bytes_written -
+                        0x10000); // memory can overlap, so memmove in mandatory
+            restartIndex = bytes_written - 0x10000;
+        } else {
+            restartIndex = bytes_written;
+        }
 
-	int32_t countLeft = count;
-	int nb_read;
-	int32_t nb_input_char_used;
-	char* inputBuffer;
-	int restartIndex = 0;
-	int bytes_written;
-
-	uint8_t decrompressBuffer[0x20000 + 0x80]; // 2x maximum lookback + maximum size of a decompressed chunk
-
-	while ( countLeft > 0 )
-	{
-		nb_read = readSome(&inputBuffer);
-
-		nb_input_char_used = adc_decompress(nb_read, (uint8_t*)inputBuffer, sizeof(decrompressBuffer), (uint8_t* )&decrompressBuffer[0], restartIndex, &bytes_written);
-
-		if (nb_input_char_used == 0)
-			throw io_error("nb_input_char_used == 0");
-		
-		if ( bytes_written >= offset+countLeft) {
-			memcpy(output, decrompressBuffer+offset, countLeft);
-			countLeft = 0;
-		}
-		else if ( bytes_written >= 0x20000) {
-			if (offset < 0x10000) {
-				memcpy(output, decrompressBuffer+offset, 0x10000-offset);
-				output = ((uint8_t*)output)+0x10000-offset;
-				offset = 0;
-				countLeft -= 0x10000-offset;
-			}else{
-				// to copy = 0
-				offset -= 0x10000;
-			}
-			memmove(decrompressBuffer, decrompressBuffer+0x10000, bytes_written - 0x10000); // memory can overlap, so memmove in mandatory
-			restartIndex = bytes_written - 0x10000;
-		}else{
-			restartIndex = bytes_written;
-		}
-
-		processed(nb_input_char_used);
-	}
-	return count;
+        processed(nb_input_char_used);
+    }
+    return count;
 }
 
 #ifdef COMPILE_WITH_LZFSE
 
-int32_t DMGDecompressor_LZFSE::decompress(void* output, int32_t outputBytes)
-{
-	// A LZFSE block is decoded from its whole compressed data, which is read in one go
-	const uint64_t inputBytes = readerLength();
-	std::unique_ptr<char[]> input(new char[inputBytes]);
+auto DMGDecompressor_LZFSE::decompress(void *output, int32_t outputBytes)
+    -> int32_t {
+    // A LZFSE block is decoded from its whole compressed data, which is read in
+    // one go
+    const uint64_t inputBytes = readerLength();
+    std::unique_ptr<std::vector<char>> const input =
+        std::make_unique<std::vector<char>>(inputBytes);
 
-	readExactly(input.get(), inputBytes);
+    readExactly(input.get(), inputBytes);
 
-	size_t out_size = lzfse_decode_buffer((uint8_t *)output, outputBytes, (const uint8_t *)input.get(), inputBytes, nullptr);
+    const size_t out_size = lzfse_decode_buffer(
+        static_cast<uint8_t *>(output), outputBytes,
+        reinterpret_cast<const uint8_t *>(input.get()), inputBytes, nullptr);
 
-	if (out_size == 0)
-		throw io_error("DMGDecompressor_LZFSE failed");
+    if (out_size == 0) {
+        throw io_error("DMGDecompressor_LZFSE failed");
+    }
 
-	return out_size;
+    return static_cast<int32_t>(out_size);
 }
 
-int32_t DMGDecompressor_LZFSE::decompress(void* output, int32_t count, int64_t offset)
-{
-	int32_t done = 0;
+auto DMGDecompressor_LZFSE::decompress(void *output, int32_t count,
+                                       int64_t offset) -> int32_t {
+    int32_t done = 0;
 
-#ifdef DEBUG
-	std::cout << "lzfse: Asked to provide " << count << " bytes\n";
-#endif
-
-	while (offset > 0)
-	{
-		char waste[4096];
-		int32_t to_read = std::min(int64_t(sizeof(waste)), offset);
-		int32_t bytesDecompressed = decompress(waste, to_read);
-		// bytesDecompressed seems to be always equal to to_read
-		assert(bytesDecompressed == to_read);
-		offset -= bytesDecompressed;
-	}
-	done = decompress(output, count);
-	return done;
+    while (offset > 0) {
+        std::array<char, 4096> waste{};
+        int32_t const to_read = static_cast<int32_t>(
+            std::min(static_cast<int64_t>(waste.size()), offset));
+        int32_t const bytesDecompressed = decompress(waste.data(), to_read);
+        // bytesDecompressed seems to be always equal to to_read
+        assert(bytesDecompressed == to_read);
+        offset -= bytesDecompressed;
+    }
+    done = decompress(output, count);
+    return done;
 }
 
 #endif
